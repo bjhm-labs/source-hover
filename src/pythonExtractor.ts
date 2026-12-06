@@ -138,7 +138,7 @@ function findLeadingStart(lines: string[], defLine: number, defIndent: number): 
     return start;
 }
 
-function logicalLineEnd(lines: string[], from: number): number {
+export function logicalLineEnd(lines: string[], from: number): number {
     const state: ScanState = { quote: null, depth: 0, continued: false };
     for (let j = from; j < lines.length; j++) {
         scanLine(lines[j], state);
@@ -205,4 +205,31 @@ export function extractPythonFunction(lines: string[], defLine: number): Functio
         defLine,
         endLine,
     };
+}
+
+// 상수·변수·클래스 미리보기 범위. 선언을 해석하지 않고 줄 위치로만 정한다.
+// 짧은 파일은 전체를, 긴 파일은 정의 줄 위 PREVIEW_BEFORE 줄부터 아래 PREVIEW_AFTER 줄까지 보여준다.
+// 정의가 괄호·여러 줄 문자열·백슬래시로 여러 줄에 걸치면 그 끝까지는 자르지 않는다 (logicalLineEnd 재사용).
+// 범위 양 끝의 빈 줄만 뺀다.
+export const PREVIEW_WHOLE_FILE_LINES = 30;
+export const PREVIEW_BEFORE = 5;
+export const PREVIEW_AFTER = 25;
+
+export function previewRange(lines: string[], line: number): { startLine: number, endLine: number } {
+    let last = lines.length - 1;
+    while (last > line && isBlank(lines[last])) {
+        last -= 1;
+    }
+    if (last + 1 <= PREVIEW_WHOLE_FILE_LINES) {
+        return { startLine: 0, endLine: last };
+    }
+    let startLine = Math.max(0, line - PREVIEW_BEFORE);
+    let endLine = Math.min(last, Math.max(line + PREVIEW_AFTER, logicalLineEnd(lines, line)));
+    while (startLine < line && isBlank(lines[startLine])) {
+        startLine += 1;
+    }
+    while (endLine > line && isBlank(lines[endLine])) {
+        endLine -= 1;
+    }
+    return { startLine, endLine };
 }

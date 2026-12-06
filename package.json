@@ -1,8 +1,8 @@
 {
   "name": "source-hover",
   "displayName": "Source Hover",
-  "description": "View the full source of Python functions and methods in the editor hover.",
-  "version": "0.1.1",
+  "description": "View the original Python source of functions, methods, classes, constants and variables in the editor hover.",
+  "version": "0.1.2",
   "publisher": "bjhm-labs",
   "private": true,
   "license": "MIT",
@@ -12,7 +12,12 @@
   },
   "pricing": "Free",
   "icon": "images/source-hover.png",
-  "keywords": ["python", "hover", "source", "definition"],
+  "keywords": [
+    "python",
+    "hover",
+    "source",
+    "definition"
+  ],
   "engines": {
     "vscode": "^1.90.0"
   },
@@ -32,10 +37,30 @@
           "default": true,
           "description": "Show the full source of a function when hovering over its name."
         },
+        "sourceHover.showDeclarations": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "[Experimental] Besides functions and methods, preview the original source around module-level constants, variables and classes: the whole file if it has 30 lines or fewer, otherwise from 5 lines above to 25 lines below the definition. Local variables, parameters, attributes, class variables, aliased imports and `.pyi` stubs keep the usual hover. Set to `false` to show functions and methods only."
+        },
         "sourceHover.showFilePath": {
           "type": "boolean",
           "default": false,
           "description": "Show the source file path and line number above the function source in the hover."
+        },
+        "sourceHover.showSourceFirst": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Show the function source above other hover content, such as Pylance's signature. VS Code decides the hover order, so the very first hover after VS Code or the Python language server starts may still show the signature first. Turning this off fully applies after reloading the window."
+        },
+        "sourceHover.showSignature": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "[Experimental] Also show Pylance's short signature when Source Hover shows source (a function, or a constant, variable or class preview). When `false`, the signature is omitted only where Source Hover shows the source; elsewhere Pylance's hover is unchanged."
+        },
+        "sourceHover.wrapLongLines": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Wrap long source lines to the hover width, with syntax highlighting. When `false`, lines are not wrapped and the hover scrolls horizontally, but syntax highlighting is unavailable. In highlighted mode, VS Code may copy tabs as spaces."
         }
       }
     }
@@ -46,7 +71,13 @@
     "test": "npm run test:stable",
     "test:stable": "npm run compile && node ./out/test/runTest.js stable",
     "test:insiders": "npm run compile && node ./out/test/runTest.js insiders",
-    "package": "npm run compile && vsce package"
+    "package": "npm run compile && vsce package",
+    "test:ui:stable": "npm run compile && node ./out/test/runUiTest.js stable",
+    "test:ui:insiders": "npm run compile && node ./out/test/runUiTest.js insiders",
+    "test:signature:stable": "npm run compile && node ./out/test/runSignatureTest.js stable",
+    "test:signature:insiders": "npm run compile && node ./out/test/runSignatureTest.js insiders",
+    "test:declarations:stable": "npm run compile && node ./out/test/runSignatureTest.js stable declarations",
+    "test:declarations:insiders": "npm run compile && node ./out/test/runSignatureTest.js insiders declarations"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",

@@ -1,21 +1,31 @@
 ﻿# Source Hover
 
-See the full source of a Python function or method by hovering over its name in VS Code. Source Hover uses the installed Python definition provider to find the definition and shows its source in the standard editor hover, including comments, decorators and indentation.
+See the original Python source behind a name by hovering over it in VS Code. Functions and methods are shown in full; module-level classes, constants and variables are shown with the surrounding source of their definition. Source Hover uses the installed Python definition provider (Go to Definition) to find the definition and shows the source exactly as written in the standard editor hover, including comments, decorators and indentation.
 
 ## Getting started
 
 1. Install a Python language extension that provides Go to Definition, such as Pylance, and open a Python project.
-2. Hover over a function or method call whose definition can be resolved to a Python source file.
+2. Hover over a function or method call, or a module-level class, constant or variable, whose definition can be resolved to a Python source file.
 3. Scroll the hover to read long functions. Drag the hover border to resize it where supported by your VS Code version. VS Code manages the hover size; it may reset after reloading the window.
 
 Source Hover supports local file documents. Results depend on the definition provider and available source. Very long functions are split into multiple highlighted code blocks.
 
-## Setting
+## Settings
 
 - `sourceHover.enabled` (default: `true`): Enable or disable source hovers.
+- `sourceHover.showDeclarations` (default: `true`, experimental): Besides functions and methods, preview the original source around module-level constants, variables and classes, using the location returned by Go to Definition. Files of 30 lines or fewer are shown whole; longer files from 5 lines above to 25 lines below the definition, never cutting a multi-line definition. Lines are shown exactly as written; the hover cannot be scrolled to the definition automatically. Local variables, parameters, loop variables, attributes, class variables, aliased imports, names with several definitions and `.pyi` stubs keep the usual Pylance hover. Set to `false` to show functions and methods only.
 - `sourceHover.showFilePath` (default: `false`): Show the definition's file path and line number above the source. Changes apply to the next hover without restarting VS Code.
+- `sourceHover.showSourceFirst` (default: `true`): Prefer the source above other hover content. VS Code does not guarantee provider ordering; immediately after Pylance restarts the signature may appear first until ordering recovers. Reload the window to fully apply turning this off.
+- `sourceHover.showSignature` (default: `false`, experimental): When Source Hover shows source (a function, or a constant, variable or class preview), Pylance's short hover (for example `(function) def name(...)` or `(constant) NAME: int`) is omitted. Wherever Source Hover shows no source (unsupported names, modules, the definition itself), Pylance's hover is unchanged. Set to `true` to show both. This uses the language client that Pylance exposes through its extension API; if a Pylance version does not expose it, the signature is simply shown as before. Right after Pylance restarts, the first hover may still include the signature.
+- `sourceHover.wrapLongLines` (default: `true`): Wrap long lines and show Python syntax highlighting. Set to `false` for unwrapped plain text and horizontal scrolling; move the pointer into the hover and use its horizontal scrollbar.
 
-Pylance and other extensions can contribute their own hover content, such as a function signature. This setting only controls the path added by Source Hover.
+In unwrapped mode HTML special characters are escaped for display, while copied source preserves the original characters, including tabs. In highlighted mode VS Code may convert copied tabs to four spaces. Very long source may be split into blocks.
+
+VS Code controls hover dimensions and resizing. Highlighted mode may have a width limit; height is limited by the content and available space. The extension cannot set the initial size ratio or permanently remember a resized hover across restarts.
+
+The Pylance integration behind `sourceHover.showSignature` relies on the language client that Pylance currently exposes, which is not a documented public API. A future Pylance release may change it; Source Hover then simply shows Pylance's hover as well, and other Pylance features (completion, Go to Definition, diagnostics) are never affected.
+
+Other extensions can still contribute their own hover content. `sourceHover.showFilePath` only controls the path added by Source Hover, and `sourceHover.showSignature` only affects Pylance's hover.
 
 ## Privacy
 
@@ -23,7 +33,7 @@ Source Hover reads definitions through VS Code and reads the relevant source usi
 
 ## Development
 
-Run `npm install`, then `npm run compile`. Use `npm run test:stable` or `npm run test:insiders` to run integration tests against installed VS Code and Pylance. On Windows the test runner finds `code.cmd` or `code-insiders.cmd` on PATH; alternatively set `SOURCE_HOVER_VSCODE_STABLE` or `SOURCE_HOVER_VSCODE_INSIDERS` to the corresponding executable path. Tests use a separate user-data directory and the edition's installed extensions. `npm run package` builds a VSIX for review.
+Run `npm install`, then `npm run compile`. Use `npm run test:stable` or `npm run test:insiders` to run integration tests against installed VS Code and Pylance. On Windows the test runner finds `code.cmd` or `code-insiders.cmd` on PATH; alternatively set `SOURCE_HOVER_VSCODE_STABLE` or `SOURCE_HOVER_VSCODE_INSIDERS` to the corresponding executable path. Tests use a separate user-data directory and the edition's installed extensions. `npm run test:signature:stable` and `npm run test:declarations:stable` (or `:insiders`) cover Pylance signature hiding and declaration previews. `npm run package` builds a VSIX for review.
 
 The Korean documentation is available in `README.ko.md` in the source repository.
 

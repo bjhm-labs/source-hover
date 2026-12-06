@@ -1,7 +1,8 @@
 // 함수 이름 위에 마우스를 올리면 Pylance 가 찾은 정의 위치에서 함수 전체 소스를 잘라 Hover 로 보여준다.
+// 모듈 최상위 상수·변수·클래스는 정의 주변 원본(짧은 파일은 전체)을 그대로 보여준다.
 
 import * as vscode from 'vscode';
-import { extractPythonFunction } from './pythonExtractor';
+import { extractPythonFunction, previewRange } from './pythonExtractor';
 
 const PYTHON_KEYWORDS = new Set([
     'False', 'None', 'True', 'and', 'as', 'assert', 'async', 'await', 'break', 'class', 'continue',
@@ -9,6 +10,8 @@ const PYTHON_KEYWORDS = new Set([
     'is', 'lambda', 'nonlocal', 'not', 'or', 'pass', 'raise', 'return', 'try', 'while', 'with', 'yield',
     'self', 'cls',
 ]);
+
+const NEVER = new vscode.CancellationTokenSource().token;
 
 interface FileText {
     stamp: string;   // 열린 문서는 version, 디스크 파일은 수정 시각·크기
@@ -19,9 +22,38 @@ export class SourceHoverProvider implements vscode.HoverProvider {
     // 대상 파일 텍스트 캐시. 조회할 때마다 stamp 를 비교하므로 파일이 바뀌면 다시 읽는다.
     private readonly fileCache = new Map<string, FileText>();
 
-    constructor(private readonly log: vscode.LogOutputChannel) {}
+    // onDefinitionFound: 정의를 찾았음을 등록 관리자에 알린다 (원본 소스 우선 표시용).
+    constructor(private readonly log: vscode.LogOutputChannel, private readonly onDefinitionFound: () => void = () => {}) {}
+
+    // 한 번의 Hover 에서 Source Hover 표시와 Pylance 시그니처 필터가 같은 위치를 동시에 조회하므로,
+    // 진행 중인 조회만 공유한다. 끝난 결과는 다시 쓰지 않는다 (대상 파일이 바뀌었을 수 있으므로).
+    private inFlight: { key: string, result: Promise<vscode.Hover | undefined> } | undefined;
 
     async provideHover(document: vscode.TextDocument, position: vscode.Position,
+        token: vscode.CancellationToken): Promise<vscode.Hover | undefined> {
+        const hover = await this.lookup(document, position);
+        return token.isCancellationRequested ? undefined : hover;
+    }
+
+    // 원본 소스 Hover 를 찾는다. 같은 문서 버전·위치·설정의 조회가 진행 중이면 그 결과를 함께 기다린다.
+    lookup(document: vscode.TextDocument, position: vscode.Position): Promise<vscode.Hover | undefined> {
+        const config = vscode.workspace.getConfiguration('sourceHover');
+        const options = ['enabled', 'showDeclarations', 'showFilePath', 'wrapLongLines'].map(name => String(config.get(name))).join(',');
+        const key = `${document.uri.toString()}#${document.version}#${position.line}:${position.character}#${options}`;
+        if (this.inFlight && this.inFlight.key === key) {
+            return this.inFlight.result;
+        }
+        const entry = { key, result: this.compute(document, position, NEVER).catch(() => undefined) };
+        this.inFlight = entry;
+        void entry.result.finally(() => {
+            if (this.inFlight === entry) {
+                this.inFlight = undefined;
+            }
+        });
+        return entry.result;
+    }
+
+    private async compute(document: vscode.TextDocument, position: vscode.Position,
         token: vscode.CancellationToken): Promise<vscode.Hover | undefined> {
         if (!vscode.workspace.getConfiguration('sourceHover').get<boolean>('enabled', true)) {
             return undefined;
@@ -42,6 +74,7 @@ export class SourceHoverProvider implements vscode.HoverProvider {
         if (token.isCancellationRequested || !definitions || definitions.length === 0) {
             return undefined;
         }
+        this.onDefinitionFound();
 
         for (const definition of definitions) {
             const uri = 'targetUri' in definition ? definition.targetUri : definition.uri;
@@ -61,19 +94,25 @@ export class SourceHoverProvider implements vscode.HoverProvider {
             if (!file) {
                 continue;
             }
-            const found = extractPythonFunction(file.lines, range.start.line);
-            if (!found) {
+            let found = extractPythonFunction(file.lines, range.start.line);
+            // 파일이 막 바뀌어 정의 위치가 아직 갱신되지 않았으면 다른 함수를 잘못 보여줄 수 있으므로 건너뛴다.
+            if (found && range.isSingleLine && !range.isEmpty
+                && file.lines[range.start.line].slice(range.start.character, range.end.character) !== found.name) {
                 continue;
             }
-            // 파일이 막 바뀌어 정의 위치가 아직 갱신되지 않았으면 다른 함수를 잘못 보여줄 수 있으므로 건너뛴다.
-            if (range.isSingleLine && !range.isEmpty
-                && file.lines[range.start.line].slice(range.start.character, range.end.character) !== found.name) {
+            // 함수가 아니면 모듈 최상위 상수·변수·클래스의 정의 주변 원본을 보여준다.
+            if (!found && definitions.length === 1 && isModuleLevelDeclaration(uri, range, file.lines, word)) {
+                found = { name: word, defLine: range.start.line, ...previewRange(file.lines, range.start.line) };
+            }
+            if (!found) {
                 continue;
             }
 
             const source = file.lines.slice(found.startLine, found.endLine + 1);
-            const showFilePath = vscode.workspace.getConfiguration('sourceHover').get<boolean>('showFilePath', false);
-            const hover = new vscode.Hover(buildMarkdown(uri, found.defLine, source, showFilePath), wordRange);
+            const config = vscode.workspace.getConfiguration('sourceHover');
+            const showFilePath = config.get<boolean>('showFilePath', false);
+            const wrapLongLines = config.get<boolean>('wrapLongLines', true);
+            const hover = new vscode.Hover(buildMarkdown(uri, found.defLine, source, showFilePath, wrapLongLines), wordRange);
             this.log.trace(`${found.name}: definition ${(definedAt - started).toFixed(1)}ms, `
                 + `total ${(performance.now() - started).toFixed(1)}ms, lines ${found.endLine - found.startLine + 1}`);
             return hover;
@@ -120,6 +159,20 @@ export class SourceHoverProvider implements vscode.HoverProvider {
     }
 }
 
+// 상수·변수·클래스 미리보기 대상 (sourceHover.showDeclarations): 선언을 해석하지 않고 정의 위치만 본다.
+// - 정의 이름이 줄 맨 앞에 있으면 모듈 최상위 대입(상수·변수)이고, 'class' 로 시작하는 줄이면 최상위 클래스다.
+//   지역 변수·매개변수·self 속성·클래스 변수·반복문 변수·import 는 이름이 줄 맨 앞에 오지 않으므로 제외된다.
+// - 정의 위치의 글자가 Hover 한 이름과 같아야 한다 (파일이 막 바뀐 경우나 별칭 import 는 제외).
+// - 타입 스텁(.pyi)은 원본이 아니므로 제외한다.
+function isModuleLevelDeclaration(uri: vscode.Uri, range: vscode.Range, lines: string[], word: string): boolean {
+    const text = lines[range.start.line] ?? '';
+    return vscode.workspace.getConfiguration('sourceHover').get<boolean>('showDeclarations', true)
+        && uri.path.endsWith('.py')
+        && range.isSingleLine
+        && text.slice(range.start.character, range.end.character) === word
+        && (range.start.character === 0 || /^class[ \t]/.test(text));
+}
+
 // 단어 앞쪽에 문자열 밖의 '#' 가 있으면 주석 안이다.
 function isInComment(line: string, column: number): boolean {
     let quote: string | null = null;
@@ -144,7 +197,11 @@ function isInComment(line: string, column: number): boolean {
 // 생략 없이 끝까지 보이도록 소스를 줄 단위로 나눠 여러 코드 블록으로 이어 붙인다.
 const CHUNK_LIMIT = 90_000;
 
-function buildMarkdown(uri: vscode.Uri, defLine: number, lines: string[], showFilePath: boolean): vscode.MarkdownString[] {
+// wrapLongLines 가 true 이면 문법 강조된 펜스 코드 블록(VS Code 가 white-space: pre-wrap 으로 줄을 접음)으로,
+// false 이면 HTML <pre> 블록(줄을 접지 않고 가로 스크롤, 문법 강조 없음)으로 보여준다.
+// 어느 쪽이든 소스 글자는 바꾸지 않는다. <pre> 에서는 HTML 특수 문자만 이스케이프하며 화면·복사 글자는 원본과 같다.
+function buildMarkdown(uri: vscode.Uri, defLine: number, source: string[], showFilePath: boolean, wrapLongLines: boolean): vscode.MarkdownString[] {
+    const lines = wrapLongLines ? source : source.map(escapeHtml);
     // 소스 안의 백틱 묶음보다 긴 펜스를 써서 코드 블록이 중간에 닫히지 않게 한다.
     const longestTicks = Math.max(0, ...lines.flatMap(line => line.match(/`+/g) ?? []).map(ticks => ticks.length));
     const fence = '`'.repeat(Math.max(3, longestTicks + 1));
@@ -170,9 +227,20 @@ function buildMarkdown(uri: vscode.Uri, defLine: number, lines: string[], showFi
         if (start === 0 && showFilePath) {
             markdown.appendText(`${vscode.workspace.asRelativePath(uri, false)}:${defLine + 1}`);
         }
-        markdown.appendMarkdown(`\n${fence}python\n${lines.slice(start, end).join('\n')}\n${fence}\n`);
+        if (wrapLongLines) {
+            markdown.appendMarkdown(`\n${fence}python\n${lines.slice(start, end).join('\n')}\n${fence}\n`);
+        } else {
+            markdown.supportHtml = true;
+            markdown.appendMarkdown(`\n\n<pre><code>${lines.slice(start, end).join('\n')}</code></pre>\n`);
+        }
         parts.push(markdown);
         start = end;
     }
     return parts;
+}
+
+// HTML 문자 참조로 바꿀 뿐 화면·복사 글자는 원본과 같다.
+// 탭은 Markdown 처리 과정에서 공백으로 바뀌므로 문자 참조(&#9;)로 넘겨 실제 탭 문자로 그려지게 한다.
+function escapeHtml(text: string): string {
+    return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\t/g, '&#9;');
 }
