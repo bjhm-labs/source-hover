@@ -1,0 +1,53 @@
+{
+  "name": "source-hover",
+  "displayName": "Source Hover",
+  "description": "View the full source of Python functions and methods in the editor hover.",
+  "version": "0.1.0",
+  "publisher": "bjhm-labs",
+  "private": true,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/bjhm-labs/source-hover.git"
+  },
+  "pricing": "Free",
+  "icon": "images/source-hover.png",
+  "keywords": ["python", "hover", "source", "definition"],
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "activationEvents": [
+    "onLanguage:python"
+  ],
+  "main": "./out/src/extension.js",
+  "contributes": {
+    "configuration": {
+      "title": "Source Hover",
+      "properties": {
+        "sourceHover.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show the full source of a function when hovering over its name."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "test": "npm run test:stable",
+    "test:stable": "npm run compile && node ./out/test/runTest.js stable",
+    "test:insiders": "npm run compile && node ./out/test/runTest.js insiders",
+    "package": "npm run compile && vsce package"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/vscode": "~1.90.0",
+    "@vscode/test-electron": "^3.1.0",
+    "@vscode/vsce": "^4.1.1",
+    "typescript": "~5.9.0"
+  }
+}

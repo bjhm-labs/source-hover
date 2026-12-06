@@ -1,0 +1,208 @@
+// Python 소스에서 함수 하나의 범위(위 설명 주석·데코레이터부터 본문 마지막 줄까지)를 찾는다.
+// VS Code API 에 의존하지 않는 순수 함수라서 실제 소스 텍스트만으로 결과를 확인할 수 있다.
+
+export interface FunctionRange {
+    name: string;
+    startLine: number; // 설명 주석 또는 데코레이터가 시작하는 줄 (없으면 defLine)
+    defLine: number;   // def / async def 가 있는 줄
+    endLine: number;   // 본문 마지막 줄 (포함)
+}
+
+const DEF_PATTERN = /^[ \t]*(?:async[ \t]+)?def[ \t]+([\p{L}\p{N}_]+)/u;
+
+interface ScanState {
+    quote: string | null; // 열려 있는 문자열의 따옴표 (', ", ''', """)
+    depth: number;        // 열린 괄호 수
+    continued: boolean;   // 줄 끝 백슬래시로 다음 줄에 이어지는지
+}
+
+interface LineInfo {
+    hasCode: boolean;     // 주석·공백이 아닌 코드 글자가 있는지
+    colonCodeAfter: boolean | null; // 괄호 밖 마지막 ':' 뒤에 코드가 있는지 (':' 가 없으면 null)
+}
+
+export function indentWidth(line: string): number {
+    let width = 0;
+    for (const ch of line) {
+        if (ch === ' ') {
+            width += 1;
+        } else if (ch === '\t') {
+            width += 8 - (width % 8);
+        } else {
+            break;
+        }
+    }
+    return width;
+}
+
+function isBlank(line: string): boolean {
+    return line.trim().length === 0;
+}
+
+function isComment(line: string): boolean {
+    return line.trimStart().startsWith('#');
+}
+
+// 한 줄을 읽으며 문자열·괄호·줄 이어짐 상태를 갱신한다.
+function scanLine(line: string, state: ScanState): LineInfo {
+    const info: LineInfo = { hasCode: false, colonCodeAfter: null };
+    state.continued = false;
+    let i = 0;
+
+    while (i < line.length) {
+        const ch = line[i];
+
+        if (state.quote !== null) {
+            info.hasCode = true;
+            if (ch === '\\') {
+                i += 2;
+                continue;
+            }
+            if (line.startsWith(state.quote, i)) {
+                i += state.quote.length;
+                state.quote = null;
+                continue;
+            }
+            i += 1;
+            continue;
+        }
+
+        if (ch === '#') {
+            break;
+        }
+        if (ch === ' ' || ch === '\t' || ch === '\f') {
+            i += 1;
+            continue;
+        }
+        if (ch === '\\' && line.slice(i + 1).trim().length === 0) {
+            state.continued = true;
+            break;
+        }
+
+        info.hasCode = true;
+        if (info.colonCodeAfter === false) {
+            info.colonCodeAfter = true;
+        }
+
+        if (ch === '"' || ch === "'") {
+            const triple = ch.repeat(3);
+            state.quote = line.startsWith(triple, i) ? triple : ch;
+            i += state.quote.length;
+            continue;
+        }
+        if (ch === '(' || ch === '[' || ch === '{') {
+            state.depth += 1;
+        } else if (ch === ')' || ch === ']' || ch === '}') {
+            state.depth = Math.max(0, state.depth - 1);
+        } else if (ch === ':' && state.depth === 0) {
+            info.colonCodeAfter = false;
+        }
+        i += 1;
+    }
+
+    // 한 줄 따옴표 문자열은 줄이 끝나면 닫힌 것으로 본다 (백슬래시 이어짐 제외).
+    if (state.quote !== null && state.quote.length === 1 && !line.endsWith('\\')) {
+        state.quote = null;
+    }
+    return info;
+}
+
+// def 바로 위에 붙어 있는 데코레이터와 설명 주석의 시작 줄을 찾는다. 빈 줄을 만나면 멈춘다.
+function findLeadingStart(lines: string[], defLine: number, defIndent: number): number {
+    let start = defLine;
+    let i = defLine - 1;
+
+    while (i >= 0 && !isBlank(lines[i])) {
+        if (isComment(lines[i]) && indentWidth(lines[i]) === defIndent) {
+            start = i;
+            i -= 1;
+            continue;
+        }
+        // 데코레이터 줄(여러 줄 인자 포함)인지 확인: 위쪽의 가장 가까운 '@' 줄에서 시작한 논리 줄이
+        // 정확히 현재 시작 줄 바로 앞에서 끝나야 한다.
+        let decorator = -1;
+        for (let k = i; k >= 0 && !isBlank(lines[k]); k--) {
+            if (lines[k].trimStart().startsWith('@') && indentWidth(lines[k]) === defIndent) {
+                if (logicalLineEnd(lines, k) === start - 1) {
+                    decorator = k;
+                }
+                break;
+            }
+        }
+        if (decorator < 0) {
+            break;
+        }
+        start = decorator;
+        i = decorator - 1;
+    }
+    return start;
+}
+
+function logicalLineEnd(lines: string[], from: number): number {
+    const state: ScanState = { quote: null, depth: 0, continued: false };
+    for (let j = from; j < lines.length; j++) {
+        scanLine(lines[j], state);
+        if (state.quote === null && state.depth === 0 && !state.continued) {
+            return j;
+        }
+    }
+    return lines.length - 1;
+}
+
+export function extractPythonFunction(lines: string[], defLine: number): FunctionRange | undefined {
+    const match = DEF_PATTERN.exec(lines[defLine] ?? '');
+    if (!match) {
+        return undefined;
+    }
+    const defIndent = indentWidth(lines[defLine]);
+    const state: ScanState = { quote: null, depth: 0, continued: false };
+
+    let lastCodeLine = defLine;
+    let inHeader = true;
+    let stopLine = lines.length;
+
+    for (let i = defLine; i < lines.length; i++) {
+        const line = lines[i];
+        const atLogicalStart = state.quote === null && state.depth === 0 && !state.continued;
+
+        if (i > defLine && atLogicalStart && !isBlank(line) && !isComment(line)
+            && indentWidth(line) <= defIndent) {
+            stopLine = i;
+            break;
+        }
+
+        const info = scanLine(line, state);
+        if (info.hasCode || !atLogicalStart) {
+            lastCodeLine = i;
+        }
+
+        const logicalEnd = state.quote === null && state.depth === 0 && !state.continued;
+        if (inHeader && logicalEnd) {
+            inHeader = false;
+            // def f(): return 1 처럼 한 줄짜리 함수
+            if (info.colonCodeAfter === true) {
+                return {
+                    name: match[1],
+                    startLine: findLeadingStart(lines, defLine, defIndent),
+                    defLine,
+                    endLine: i,
+                };
+            }
+        }
+    }
+
+    // 본문 끝에 붙은 들여쓴 주석은 함수에 포함하고, 다음 정의의 설명 주석(들여쓰기 얕음)은 제외한다.
+    let endLine = lastCodeLine;
+    for (let j = lastCodeLine + 1; j < stopLine; j++) {
+        if (isComment(lines[j]) && indentWidth(lines[j]) > defIndent) {
+            endLine = j;
+        }
+    }
+
+    return {
+        name: match[1],
+        startLine: findLeadingStart(lines, defLine, defIndent),
+        defLine,
+        endLine,
+    };
+}

@@ -1,0 +1,8 @@
+**
+!out/src/**/*.js
+!package.json
+!README.md
+!CHANGELOG.md
+!LICENSE
+!BRAND.md
+!images/source-hover.png
