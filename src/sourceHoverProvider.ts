@@ -2,7 +2,7 @@
 // 모듈 최상위 상수·변수·클래스는 정의 주변 원본(짧은 파일은 전체)을 그대로 보여준다.
 
 import * as vscode from 'vscode';
-import { extractPythonFunction, previewRange } from './pythonExtractor';
+import { extractPythonFunction, previewRange, splitInlineComment } from './pythonExtractor';
 
 const PYTHON_KEYWORDS = new Set([
     'False', 'None', 'True', 'and', 'as', 'assert', 'async', 'await', 'break', 'class', 'continue',
@@ -38,7 +38,7 @@ export class SourceHoverProvider implements vscode.HoverProvider {
     // 원본 소스 Hover 를 찾는다. 같은 문서 버전·위치·설정의 조회가 진행 중이면 그 결과를 함께 기다린다.
     lookup(document: vscode.TextDocument, position: vscode.Position): Promise<vscode.Hover | undefined> {
         const config = vscode.workspace.getConfiguration('sourceHover');
-        const options = ['enabled', 'showDeclarations', 'showFilePath', 'wrapLongLines'].map(name => String(config.get(name))).join(',');
+        const options = ['enabled', 'showDeclarations', 'showConstantSummary', 'showFilePath', 'wrapLongLines'].map(name => String(config.get(name))).join(',');
         const key = `${document.uri.toString()}#${document.version}#${position.line}:${position.character}#${options}`;
         if (this.inFlight && this.inFlight.key === key) {
             return this.inFlight.result;
@@ -101,8 +101,10 @@ export class SourceHoverProvider implements vscode.HoverProvider {
                 continue;
             }
             // 함수가 아니면 모듈 최상위 상수·변수·클래스의 정의 주변 원본을 보여준다.
+            let summary: string[] | undefined;
             if (!found && definitions.length === 1 && isModuleLevelDeclaration(uri, range, file.lines, word)) {
                 found = { name: word, defLine: range.start.line, ...previewRange(file.lines, range.start.line) };
+                summary = constantSummary(file.lines[range.start.line], word);
             }
             if (!found) {
                 continue;
@@ -112,7 +114,11 @@ export class SourceHoverProvider implements vscode.HoverProvider {
             const config = vscode.workspace.getConfiguration('sourceHover');
             const showFilePath = config.get<boolean>('showFilePath', false);
             const wrapLongLines = config.get<boolean>('wrapLongLines', true);
-            const hover = new vscode.Hover(buildMarkdown(uri, found.defLine, source, showFilePath, wrapLongLines), wordRange);
+            const parts = buildMarkdown(uri, found.defLine, source, showFilePath, wrapLongLines);
+            if (summary) {
+                parts.unshift(fencedPython(summary));
+            }
+            const hover = new vscode.Hover(parts, wordRange);
             this.log.trace(`${found.name}: definition ${(definedAt - started).toFixed(1)}ms, `
                 + `total ${(performance.now() - started).toFixed(1)}ms, lines ${found.endLine - found.startLine + 1}`);
             return hover;
@@ -171,6 +177,26 @@ function isModuleLevelDeclaration(uri: vscode.Uri, range: vscode.Range, lines: s
         && range.isSingleLine
         && text.slice(range.start.character, range.end.character) === word
         && (range.start.character === 0 || /^class[ \t]/.test(text));
+}
+
+// 상수 요약 (sourceHover.showConstantSummary): 대문자·밑줄 이름의 모듈 최상위 선언이 한 줄로 끝나면
+// 그 선언과 인라인 주석을 원본 위에 두 줄로 따로 보여준다 (정렬용 공백만 뺌). 클래스와 여러 줄 선언은 제외한다.
+const CONSTANT_NAME = /^_*[A-Z][A-Z0-9_]*$/;
+
+function constantSummary(line: string, word: string): string[] | undefined {
+    const config = vscode.workspace.getConfiguration('sourceHover');
+    if (!config.get<boolean>('showConstantSummary', true) || !CONSTANT_NAME.test(word) || !line.startsWith(word)) {
+        return undefined;
+    }
+    const split = splitInlineComment(line);
+    return split && (split.comment ? [split.code, split.comment] : [split.code]);
+}
+
+// 문법 강조된 펜스 코드 블록 하나 (소스 안의 백틱 묶음보다 긴 펜스 사용)
+function fencedPython(lines: string[]): vscode.MarkdownString {
+    const longestTicks = Math.max(0, ...lines.flatMap(line => line.match(/`+/g) ?? []).map(ticks => ticks.length));
+    const fence = '`'.repeat(Math.max(3, longestTicks + 1));
+    return new vscode.MarkdownString(`\n${fence}python\n${lines.join('\n')}\n${fence}\n`);
 }
 
 // 단어 앞쪽에 문자열 밖의 '#' 가 있으면 주석 안이다.

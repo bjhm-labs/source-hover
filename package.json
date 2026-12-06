@@ -2,7 +2,7 @@
   "name": "source-hover",
   "displayName": "Source Hover",
   "description": "View the original Python source of functions, methods, classes, constants and variables in the editor hover.",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "publisher": "bjhm-labs",
   "private": true,
   "license": "MIT",
@@ -41,6 +41,11 @@
           "type": "boolean",
           "default": true,
           "markdownDescription": "[Experimental] Besides functions and methods, preview the original source around module-level constants, variables and classes: the whole file if it has 30 lines or fewer, otherwise from 5 lines above to 25 lines below the definition. Local variables, parameters, attributes, class variables, aliased imports and `.pyi` stubs keep the usual hover. Set to `false` to show functions and methods only."
+        },
+        "sourceHover.showConstantSummary": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "When previewing a module-level constant (an `UPPER_CASE` name), show its declaration and inline comment above the original source. Alignment spaces are omitted there; the original source below is unchanged. Skipped for multi-line declarations and for comments on separate lines. Has no effect when `#sourceHover.showDeclarations#` is `false`."
         },
         "sourceHover.showFilePath": {
           "type": "boolean",

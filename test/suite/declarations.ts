@@ -73,23 +73,35 @@ const isPylance = (hover: vscode.Hover) =>
 const isSource = (hover: vscode.Hover) => !isPylance(hover) && (/^`{3,}python$/m.test(textOf(hover)) || /<pre><code>/.test(textOf(hover)));
 
 // 원본 Hover 의 코드 줄 (구문 강조 모드: 펜스 코드 블록, 가로 스크롤 모드: <pre><code> 를 되돌림)
-function codeOf(hover: vscode.Hover): string[] {
-    const code: string[] = [];
+function partsOf(hover: vscode.Hover): string[][] {
+    const parts: string[][] = [];
     for (const part of hover.contents) {
         const value = typeof part === 'string' ? part : part.value;
         const pre = /<pre><code>([\s\S]*?)<\/code><\/pre>/.exec(value);
         if (pre) {
-            code.push(...pre[1].replace(/&#9;/g, '\t').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').split('\n'));
+            parts.push(pre[1].replace(/&#9;/g, '\t').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').split('\n'));
             continue;
         }
         const lines = value.split('\n');
         const open = lines.findIndex(l => /^`{3,}python$/.test(l));
         const close = lines.findIndex((l, i) => i > open && /^`{3,}$/.test(l));
         if (open >= 0 && close > open) {
-            code.push(...lines.slice(open + 1, close));
+            parts.push(lines.slice(open + 1, close));
         }
     }
-    return code;
+    return parts;
+}
+
+// 상수 요약: 원본 앞에 붙는 1~2줄짜리 별도 코드 블록 (원본 덩어리는 이보다 훨씬 길다)
+function summaryOf(hover: vscode.Hover): string[] | undefined {
+    const parts = partsOf(hover);
+    return parts.length > 1 && parts[0].length <= 2 ? parts[0] : undefined;
+}
+
+// 원본 코드 줄 (상수 요약 블록 제외, 여러 덩어리는 이어 붙임)
+function codeOf(hover: vscode.Hover): string[] {
+    const parts = partsOf(hover);
+    return (summaryOf(hover) ? parts.slice(1) : parts).flat();
 }
 
 async function hoverKinds(doc: vscode.TextDocument, position: vscode.Position) {
@@ -98,6 +110,8 @@ async function hoverKinds(doc: vscode.TextDocument, position: vscode.Position) {
     const sources = hovers.filter(isSource);
     return { source: sources.length, pylance: hovers.filter(isPylance).length, total: hovers.length, ms: ms(started),
         code: sources.length === 1 ? codeOf(sources[0]) : [], sourceText: sources.length === 1 ? textOf(sources[0]) : '',
+        summary: sources.length === 1 ? summaryOf(sources[0]) : undefined,
+        parts: sources.length === 1 ? sources[0].contents.map(c => typeof c === 'string' ? c : c.value) : [],
         pylanceText: hovers.filter(isPylance).map(h => textOf(h).replace(/\s+/g, ' ').slice(0, 60)) };
 }
 
@@ -199,6 +213,15 @@ function writeFixtures(): Record<string, { line: number, start: number, end: num
         '',
         'SHORT_VALUE = 10   # 짧은 파일의 상수',
         'OTHER_VALUE = 200  # 정렬된 한글 주석',
+        'NO_COMMENT_VALUE = 5',
+        'HASH_IN_STRING = "a # b"  # 문자열 안의 # 은 주석이 아님',
+        "URL_TEMPLATE = 'x#y'",
+        'MULTI_CONST = (',
+        '    1,',
+        '    2,',
+        ')  # 여러 줄 상수',
+        `LONG_COMMENT = 1  # ${'아주 긴 한글 주석으로 팝업 폭을 넘는 경우의 자동 줄바꿈을 확인한다. '.repeat(4).trim()}`,
+        'lower_value = 3  # 일반 변수 (상수 아님)',
         '',
         '',
         'class ShortClass:',
@@ -212,6 +235,8 @@ function writeFixtures(): Record<string, { line: number, start: number, end: num
         'import os',
         'from long_module import TOP_CONST, SEARCH_TOP_K, TABBED, BIG_TABLE, Settings, MULTI_TEXT, LAST_CONST, RRF_C as ALIAS_C',
         'from short_config import SHORT_VALUE, ShortClass',
+        'from short_config import NO_COMMENT_VALUE, HASH_IN_STRING, URL_TEMPLATE, MULTI_CONST, LONG_COMMENT, lower_value',
+        'from long_module import RRF_C',
         'from stub_only import STUB_CONST',
         '',
         'LOCAL_GLOBAL = 5  # 같은 파일 전역 변수',
@@ -231,6 +256,7 @@ function writeFixtures(): Record<string, { line: number, start: number, end: num
         's = Settings(1)',
         'print(s.size, Settings.name, s.total())',
         'print(SHORT_VALUE, ShortClass, reassigned)',
+        'print(NO_COMMENT_VALUE, HASH_IN_STRING, URL_TEMPLATE, MULTI_CONST, LONG_COMMENT, lower_value, RRF_C)',
         'print(os.sep, STUB_CONST)',
         '',
     ].join('\n'), 'utf8');
@@ -268,10 +294,10 @@ export async function run(): Promise<void> {
         await vscode.window.showTextDocument(caller, { preview: false });
         const at = (lineStartsWith: string, needle: string) => positionOf(caller, lineStartsWith, needle);
         results.pylanceReadyMs = await waitDefinition(caller, at('print(TOP_CONST', 'TOP_CONST'));
-        results.defaults = Object.fromEntries(['enabled', 'showDeclarations', 'showSignature', 'showFilePath', 'wrapLongLines', 'showSourceFirst']
+        results.defaults = Object.fromEntries(['enabled', 'showDeclarations', 'showConstantSummary', 'showSignature', 'showFilePath', 'wrapLongLines', 'showSourceFirst']
             .map(key => [key, settings.inspect(key)?.defaultValue]));
         check('showDeclarations default is true and other defaults are unchanged',
-            JSON.stringify(results.defaults) === JSON.stringify({ enabled: true, showDeclarations: true, showSignature: false,
+            JSON.stringify(results.defaults) === JSON.stringify({ enabled: true, showDeclarations: true, showConstantSummary: true, showSignature: false,
                 showFilePath: false, wrapLongLines: true, showSourceFirst: true }), results.defaults);
 
         // ---------- 1. 긴 파일: 정의 위 5줄 ~ 아래 25줄, 여러 줄 선언, 파일 끝 ----------
@@ -344,6 +370,22 @@ export async function run(): Promise<void> {
                 check(`real project: ${name} shows the original definition lines`, defs?.length === 1 && kinds.source === 1 && kinds.pylance === 0
                     && want.length > 0 && kinds.code.join('\n') === want.join('\n'), real[name]);
             }
+            // 상수 요약: 실제 선언 줄을 단순 분리한 값과 비교 (대문자 상수이고 한 줄 선언인 경우)
+            const defText = defLine !== undefined ? defLines[defLine] : '';
+            if (/^_*[A-Z][A-Z0-9_]*$/.test(REAL_NAME) && defText.includes('#')) {
+                const hash = defText.indexOf('#');
+                const wantReal = [defText.slice(0, hash).trimEnd(), defText.slice(hash).trimEnd()];
+                const kinds = await hoverKinds(usageDoc, usage);
+                real.summary = kinds.summary;
+                check(`real project: ${REAL_NAME} summary shows its declaration and comment`, JSON.stringify(kinds.summary) === JSON.stringify(wantReal),
+                    { got: kinds.summary, want: wantReal });
+                for (const theme of ['Default Dark Modern', 'Default Light Modern']) {
+                    await vscode.workspace.getConfiguration().update('workbench.colorTheme', theme, vscode.ConfigurationTarget.Global);
+                    await sleep(1500);
+                    await showAndCapture(usageDoc, usage, `real-summary-${theme.includes('Light') ? 'light' : 'dark'}`);
+                }
+                await vscode.workspace.getConfiguration().update('workbench.colorTheme', undefined, vscode.ConfigurationTarget.Global);
+            }
             results.realProject = real;
             await showAndCapture(usageDoc, usage, 'real-constant-wrap');
             await settings.update('wrapLongLines', false, vscode.ConfigurationTarget.Global);
@@ -370,8 +412,9 @@ export async function run(): Promise<void> {
         const withPath = await hoverKinds(caller, at('print(TOP_CONST', 'SEARCH_TOP_K'));
         // appendText 가 Markdown 특수 문자(_ 등)를 이스케이프하므로 같은 방식으로 기대값을 만든다 (화면에는 원래 글자로 보임).
         const header = new vscode.MarkdownString().appendText(`long_module.py:${expected.SEARCH_TOP_K.line + 1}`).value;
-        check('showFilePath shows the definition line', withPath.sourceText.split('\n')[0].endsWith(header),
-            withPath.sourceText.split('\n')[0]);
+        // 경로는 원본 블록 맨 위에 붙는다 (상수 요약이 있으면 그 아래 원본 블록)
+        const sourceHead = withPath.parts[withPath.summary ? 1 : 0].split('\n')[0];
+        check('showFilePath shows the definition line above the source', sourceHead.endsWith(header), sourceHead);
         await settings.update('showFilePath', undefined, vscode.ConfigurationTarget.Global);
         await showAndCapture(caller, at('print(TOP_CONST', 'SEARCH_TOP_K'), 'long-SEARCH_TOP_K-wrap');
         await showAndCapture(caller, at('s = Settings', 'Settings'), 'long-class-Settings');
@@ -433,6 +476,58 @@ export async function run(): Promise<void> {
             && offMethod.source === 1 && offMethod.pylance === 0, { off, offClass, offMethod });
         await settings.update('showDeclarations', undefined, vscode.ConfigurationTarget.Global);
         results.settings = { both: [both.source, both.pylance], off: [off.source, off.pylance], offMethod: [offMethod.source, offMethod.pylance] };
+
+        // ---------- 7-1. 상수 요약 (showConstantSummary, 기본 true) ----------
+        const longCommentLine = fileLines(path.join(DECL, 'short_config.py')).find(l => l.startsWith('LONG_COMMENT'))!;
+        const wantSummary: Record<string, { position: vscode.Position, want: string[] | undefined }> = {
+            'SEARCH_TOP_K (imported, aligned Korean comment)': { position: constAt, want: ['SEARCH_TOP_K = 10', '# BM25·벡터 검색, 최종 결합의 개수 상한'] },
+            'TOP_CONST (top of long file)': { position: at('print(TOP_CONST', 'TOP_CONST'), want: ['TOP_CONST = 1', '# 맨 위 상수'] },
+            'LAST_CONST (end of file)': { position: at('print(TOP_CONST', 'LAST_CONST'), want: ['LAST_CONST = 99', '# 마지막 상수'] },
+            'TABBED (tab alignment)': { position: at('print(TOP_CONST', 'TABBED'), want: ['TABBED\t= 3', '# 탭으로 정렬한 주석'] },
+            'RRF_C (HTML characters in comment)': { position: at('print(NO_COMMENT', 'RRF_C'), want: ['RRF_C = 60', '# 역순위 결합에 사용하는 보정 상수 <a> & "b"'] },
+            'SHORT_VALUE (short file)': { position: at('print(SHORT_VALUE', 'SHORT_VALUE'), want: ['SHORT_VALUE = 10', '# 짧은 파일의 상수'] },
+            'LOCAL_GLOBAL (same file)': { position: at('    print(local_var', 'LOCAL_GLOBAL'), want: ['LOCAL_GLOBAL = 5', '# 같은 파일 전역 변수'] },
+            'NO_COMMENT_VALUE (no inline comment)': { position: at('print(NO_COMMENT', 'NO_COMMENT_VALUE'), want: ['NO_COMMENT_VALUE = 5'] },
+            'HASH_IN_STRING (# inside string)': { position: at('print(NO_COMMENT', 'HASH_IN_STRING'), want: ['HASH_IN_STRING = "a # b"', '# 문자열 안의 # 은 주석이 아님'] },
+            "URL_TEMPLATE (# inside string, no comment)": { position: at('print(NO_COMMENT', 'URL_TEMPLATE'), want: ["URL_TEMPLATE = 'x#y'"] },
+            'LONG_COMMENT (long comment)': { position: at('print(NO_COMMENT', 'LONG_COMMENT'), want: ['LONG_COMMENT = 1', longCommentLine.slice(longCommentLine.indexOf('#'))] },
+            'MULTI_CONST (multi-line declaration): no summary': { position: at('print(NO_COMMENT', 'MULTI_CONST'), want: undefined },
+            'BIG_TABLE (multi-line dict): no summary': { position: at('print(TOP_CONST', 'BIG_TABLE'), want: undefined },
+            'MULTI_TEXT (multi-line string): no summary': { position: at('print(TOP_CONST', 'MULTI_TEXT'), want: undefined },
+            'lower_value (ordinary variable): no summary': { position: at('print(NO_COMMENT', 'lower_value'), want: undefined },
+            'Settings (class): no summary': { position: at('s = Settings', 'Settings'), want: undefined },
+            'ShortClass (class): no summary': { position: at('print(SHORT_VALUE', 'ShortClass'), want: undefined },
+            'total (method): no summary': { position: at('print(s.size', 'total'), want: undefined },
+        };
+        const summaries: Record<string, unknown> = {};
+        for (const [name, { position, want }] of Object.entries(wantSummary)) {
+            const kinds = await hoverKinds(caller, position);
+            summaries[name] = { summary: kinds.summary, parts: kinds.parts.length, source: kinds.source, pylance: kinds.pylance };
+            check(`constant summary: ${name}`, kinds.source === 1 && kinds.pylance === 0
+                && JSON.stringify(kinds.summary) === JSON.stringify(want), summaries[name]);
+        }
+        results.constantSummary = summaries;
+
+        // 끄면 0.1.2 와 같은 Hover (요약 블록만 빠지고 원본 블록은 글자 그대로 같음)
+        const summaryOn = await hoverKinds(caller, constAt);
+        await settings.update('showConstantSummary', false, vscode.ConfigurationTarget.Global);
+        const summaryOff = await hoverKinds(caller, constAt);
+        await settings.update('showConstantSummary', undefined, vscode.ConfigurationTarget.Global);
+        check('showConstantSummary=false: no summary, source block identical', summaryOff.summary === undefined
+            && JSON.stringify(summaryOff.parts) === JSON.stringify(summaryOn.parts.slice(1)), { on: summaryOn.parts.length, off: summaryOff.parts.length });
+        // 가로 스크롤 모드: 요약은 같은 문법 강조 블록, 원본은 <pre> 그대로
+        await settings.update('wrapLongLines', false, vscode.ConfigurationTarget.Global);
+        const summaryPre = await hoverKinds(caller, constAt);
+        check('horizontal scroll mode: same summary above the <pre> source', JSON.stringify(summaryPre.summary) === JSON.stringify(wantSummary['SEARCH_TOP_K (imported, aligned Korean comment)'].want)
+            && summaryPre.parts.length === 2 && summaryPre.parts[1].includes('<pre><code>') && !summaryPre.parts[0].includes('<pre>'), summaryPre.parts.map(p => p.slice(0, 80)));
+        await settings.update('wrapLongLines', undefined, vscode.ConfigurationTarget.Global);
+        for (const theme of ['Default Dark Modern', 'Default Light Modern']) {
+            await vscode.workspace.getConfiguration().update('workbench.colorTheme', theme, vscode.ConfigurationTarget.Global);
+            await sleep(1500);
+            await showAndCapture(caller, constAt, `summary-SEARCH_TOP_K-${theme.includes('Light') ? 'light' : 'dark'}`);
+        }
+        await vscode.workspace.getConfiguration().update('workbench.colorTheme', undefined, vscode.ConfigurationTarget.Global);
+        await showAndCapture(caller, at('print(NO_COMMENT', 'LONG_COMMENT'), 'summary-LONG_COMMENT');
 
         // ---------- 8. 저장하지 않은 수정 반영 ----------
         const longDoc = await vscode.workspace.openTextDocument(path.join(DECL, 'long_module.py'));
@@ -520,7 +615,8 @@ export async function run(): Promise<void> {
     } catch (error) {
         check('declarations test completed without error', false, String(error instanceof Error ? error.stack : error));
     } finally {
-        for (const key of ['showSignature', 'showDeclarations', 'showFilePath', 'wrapLongLines']) {
+        await vscode.workspace.getConfiguration().update('workbench.colorTheme', undefined, vscode.ConfigurationTarget.Global);
+        for (const key of ['showSignature', 'showDeclarations', 'showConstantSummary', 'showFilePath', 'wrapLongLines']) {
             await settings.update(key, undefined, vscode.ConfigurationTarget.Global);
         }
         await vscode.commands.executeCommand('workbench.action.closeAllEditors');

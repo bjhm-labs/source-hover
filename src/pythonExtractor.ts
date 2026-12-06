@@ -19,6 +19,7 @@ interface ScanState {
 interface LineInfo {
     hasCode: boolean;     // 주석·공백이 아닌 코드 글자가 있는지
     colonCodeAfter: boolean | null; // 괄호 밖 마지막 ':' 뒤에 코드가 있는지 (':' 가 없으면 null)
+    commentAt?: number;   // 문자열 밖 '#' 주석이 시작하는 위치 (없으면 undefined)
 }
 
 export function indentWidth(line: string): number {
@@ -68,6 +69,7 @@ function scanLine(line: string, state: ScanState): LineInfo {
         }
 
         if (ch === '#') {
+            info.commentAt = i;
             break;
         }
         if (ch === ' ' || ch === '\t' || ch === '\f') {
@@ -232,4 +234,19 @@ export function previewRange(lines: string[], line: number): { startLine: number
         endLine -= 1;
     }
     return { startLine, endLine };
+}
+
+// 상수 요약(sourceHover.showConstantSummary)용: 한 줄로 끝나는 선언을 코드와 인라인 주석으로 나눈다.
+// 기존 스캐너로 문자열 안의 '#' 는 주석으로 보지 않는다. 정렬용 공백만 빼고 글자는 바꾸지 않는다.
+// 괄호·여러 줄 문자열·백슬래시로 다음 줄에 이어지는 선언은 안전하게 나눌 수 없으므로 undefined.
+export function splitInlineComment(line: string): { code: string, comment?: string } | undefined {
+    const state: ScanState = { quote: null, depth: 0, continued: false };
+    const info = scanLine(line, state);
+    if (state.quote !== null || state.depth !== 0 || state.continued) {
+        return undefined;
+    }
+    if (info.commentAt === undefined) {
+        return { code: line.trimEnd() };
+    }
+    return { code: line.slice(0, info.commentAt).trimEnd(), comment: line.slice(info.commentAt).trimEnd() };
 }

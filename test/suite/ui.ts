@@ -12,7 +12,7 @@ import * as vscode from 'vscode';
 import { HoverRegistration } from '../../src/hoverRegistration';
 import { extractPythonFunction, previewRange } from '../../src/pythonExtractor';
 import { SourceHoverProvider } from '../../src/sourceHoverProvider';
-import { HOVER_STATE, HoverState, SASHES, SELECT_SOURCE, Workbench } from './cdp';
+import { HOVER_STATE, HoverState, SASHES, SELECT_SOURCE, SELECT_SUMMARY, Workbench } from './cdp';
 
 const ROOT = path.resolve(__dirname, '../../..');
 const EDITION = process.env.SOURCE_HOVER_EDITION ?? 'stable';
@@ -284,6 +284,22 @@ export async function run(): Promise<void> {
                     pastedFile: compare(expected, pastedText), pastedFileParses: pythonParses(pasted),
                 };
                 copy[`${mode}:${target.call}`] = result;
+                if (target.call === 'RRF_CANDIDATE_K') {
+                    // 상수 요약 블록은 따로 복사되고, 위 원본 블록 복사에는 섞이지 않는다 (원본 복사는 위에서 원본과 같음을 확인).
+                    const line = fs.readFileSync(target.defFile, 'utf8').split(/\r?\n/).find(l => l.startsWith('RRF_CANDIDATE_K'))!;
+                    const wantSummary = `${line.slice(0, line.indexOf('#')).trimEnd()}\n${line.slice(line.indexOf('#')).trimEnd()}`;
+                    await openAt(target.file, target.call);
+                    await showHover(wb);
+                    const summarySelected = await wb.evaluate<{ selected: string, blocks: number }>(SELECT_SUMMARY);
+                    await vscode.env.clipboard.writeText('');
+                    await wb.pressCopy();
+                    await sleep(300);
+                    const summaryClipboard = (await vscode.env.clipboard.readText()).replace(/\r\n/g, '\n');
+                    const summaryResult = { blocks: summarySelected.blocks, clipboard: compare(wantSummary, summaryClipboard) };
+                    copy[`${mode}:${target.call}:summary`] = summaryResult;
+                    check(`${mode}: constant summary copies separately (2 blocks, summary text only)`,
+                        summaryResult.blocks === 2 && summaryResult.clipboard.identical && !clipboard.includes(wantSummary), summaryResult);
+                }
                 const identical = result.selection.identical && result.clipboard.identical && result.pastedFile.identical
                     && result.selection.special.length === 0 && result.pastedFileParses === true;
                 if (wrap && expected.includes('\t')) {

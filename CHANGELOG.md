@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.3
+
+- Add `sourceHover.showConstantSummary` (default `true`): when hovering a module-level `UPPER_CASE` constant, show its declaration and inline comment as a short syntax-highlighted block above the unchanged source preview, in both wrapped and unwrapped modes. Long comments wrap; the summary and the source are copied separately. Only alignment spaces are omitted in the summary; `#` inside strings is not treated as a comment. Multi-line declarations and comments on separate lines get no summary. Uses the existing definition lookup without extra queries or indexing.
+- Functions, methods, classes and other variables are unchanged.
+
 ## 0.1.2
 
 - Preview the original source around module-level classes, constants and variables (`sourceHover.showDeclarations`, experimental, default `true`): the whole file up to 30 lines, otherwise 5 lines above to 25 lines below the definition. Local variables, parameters, attributes, class variables, aliased imports, names with several definitions and `.pyi` stubs keep Pylance's hover.

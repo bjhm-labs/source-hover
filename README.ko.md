@@ -2,7 +2,7 @@
 
 Python 함수·메서드 이름에 마우스를 올리면, 정의된 함수의 전체 소스(위 설명 주석·데코레이터 포함)를
 VS Code 기본 Hover 팝업에 그대로 보여준다. 모듈 최상위 클래스·상수·변수는 정의 위치 주변의 원본 소스를
-그대로 보여준다(30줄 이하 파일은 전체). Eclipse Source Hover 와 비슷한 기능이다.
+그대로 보여준다(30줄 이하 파일은 전체). 대문자 이름 상수는 원본 위에 선언문과 인라인 주석을 따로 요약해 보여준다. Eclipse Source Hover 와 비슷한 기능이다.
 
 - 정의 위치는 Pylance 의 정의 탐색 결과(`vscode.executeDefinitionProvider`)를 그대로 사용한다.
 - 함수 범위는 Python 전용 스캐너(`src/pythonExtractor.ts`)로 찾는다. 상수·변수·클래스는 선언을 해석하지 않고 줄 위치로만 범위를 정한다. 별도 인덱싱은 하지 않는다.
@@ -16,10 +16,10 @@ Stable 과 Insiders 는 확장 폴더가 따로 있다. **실제로 쓰는 VS Co
 
 | VS Code | 확장 폴더 | 설치 | 제거 |
 |---|---|---|---|
-| Stable | `%USERPROFILE%\.vscode\extensions` | `code --install-extension source-hover-0.1.2.vsix` | `code --uninstall-extension bjhm-labs.source-hover` |
-| Insiders | `%USERPROFILE%\.vscode-insiders\extensions` | `code-insiders --install-extension source-hover-0.1.2.vsix` | `code-insiders --uninstall-extension bjhm-labs.source-hover` |
+| Stable | `%USERPROFILE%\.vscode\extensions` | `code --install-extension source-hover-0.1.3.vsix` | `code --uninstall-extension bjhm-labs.source-hover` |
+| Insiders | `%USERPROFILE%\.vscode-insiders\extensions` | `code-insiders --install-extension source-hover-0.1.3.vsix` | `code-insiders --uninstall-extension bjhm-labs.source-hover` |
 
-- 설치 확인: `code --list-extensions --show-versions` 또는 `code-insiders --list-extensions --show-versions` 에서 `bjhm-labs.source-hover@0.1.2`
+- 설치 확인: `code --list-extensions --show-versions` 또는 `code-insiders --list-extensions --show-versions` 에서 `bjhm-labs.source-hover@0.1.3`
 - 기존 `local.source-hover`는 별도 확장이므로 함께 활성화하면 Hover가 중복될 수 있다. 필요하면 이전 확장을 비활성화한다.
 - 설치·제거 후 해당 VS Code 에서 `Developer: Reload Window` 를 실행한다.
 - GUI 로 설치할 때는 사용하는 VS Code 의 확장 보기 `...` 메뉴 → `Install from VSIX...`.
@@ -28,6 +28,7 @@ Stable 과 Insiders 는 확장 폴더가 따로 있다. **실제로 쓰는 VS Co
 
 - `sourceHover.enabled` (기본 true)
 - `sourceHover.showDeclarations` (기본 true, 실험 기능): 함수·메서드 외에 모듈 최상위 상수, 변수, 클래스에 마우스를 올리면 정의 이동(Go to Definition) 위치 주변의 원본 소스를 보여준다. 30줄 이하 파일은 전체를, 긴 파일은 정의 위 5줄부터 아래 25줄까지 보여주며 여러 줄 정의는 끝까지 포함한다. 원본 줄을 그대로 보여주며 팝업을 정의 위치로 자동 스크롤하지는 못한다. 지역 변수, 매개변수, 반복문 변수, 속성, 클래스 변수, 별칭 import, 정의가 여러 곳인 이름, `.pyi` 타입 스텁은 기존 Pylance Hover가 표시된다. false이면 함수와 메서드만 표시한다.
+- `sourceHover.showConstantSummary` (기본 true): 설정 파일처럼 상수가 여러 개 모여 있고 주석이 오른쪽에 정렬된 경우에도 대상 상수의 의미를 바로 볼 수 있도록, 모듈 최상위 상수(예: `SEARCH_TOP_K`)에 마우스를 올리면 원본 미리보기 위에 선언문과 인라인 주석을 두 줄로 따로 보여준다(예: `SEARCH_TOP_K = 10` 아래에 `# BM25·벡터 검색 …`). 구문 강조되며 긴 주석은 자동 줄바꿈된다. 이 영역에서만 정렬용 공백을 빼며 아래 원본은 그대로다. 요약과 원본은 서로 다른 블록이라 따로 복사된다. `showDeclarations`가 false이면 표시하지 않는다. 제약: 상수 여부는 Python 대문자·밑줄 명명 규칙(`UPPER_CASE`)으로만 판단한다. 여러 줄 선언에는 요약이 없다. 선언 위나 별도 줄에 작성된 주석은 요약 대상이 아니다(같은 줄의 인라인 주석만). 클래스, 함수, 일반 변수에는 표시하지 않는다.
 - `sourceHover.showFilePath` (기본 false): true이면 함수 소스 위에 정의 파일의 경로와 줄 번호를 표시한다. 설정 변경은 VS Code를 다시 시작하지 않아도 다음 Hover부터 반영된다.
 - `sourceHover.showSourceFirst` (기본 true): 원본 소스를 다른 Hover 내용보다 위에 표시하도록 우선한다. VS Code는 Provider 순서를 보장하지 않으며 Pylance 재시작 직후에는 시그니처가 먼저 보일 수 있다. 순서는 이후 복구될 수 있다. 끄는 설정을 완전히 적용하려면 창을 새로고침한다.
 - `sourceHover.showSignature` (기본 false, 실험 기능): Source Hover가 원본 소스(함수, 또는 상수·변수·클래스 미리보기)를 보여줄 때는 Pylance의 축약 Hover(예: `(function) def name(...)`, `(constant) NAME: int`)를 생략한다. Source Hover가 원본을 보여주지 않는 위치(지원하지 않는 이름, 모듈, 정의 자신)에서는 Pylance Hover가 그대로 표시된다. true이면 둘 다 표시한다. Pylance가 확장 API로 제공하는 언어 클라이언트를 사용하며, 이를 제공하지 않는 Pylance 버전에서는 기존처럼 시그니처가 함께 표시된다. Pylance 재시작 직후 첫 Hover에는 시그니처가 보일 수 있다.
@@ -40,6 +41,8 @@ Stable 과 Insiders 는 확장 폴더가 따로 있다. **실제로 쓰는 VS Co
 `sourceHover.showSignature`의 Pylance 연동은 Pylance가 현재 확장 API로 내보내는 언어 클라이언트를 사용하며, 이는 문서화된 공개 API가 아니다. 이후 Pylance 버전에서 바뀌면 Source Hover는 Pylance Hover를 함께 표시하는 기존 동작으로 돌아가며, 자동완성·정의 이동·진단 등 다른 Pylance 기능에는 영향이 없다.
 
 측정 로그: 출력 창 `Source Hover` 의 로그 수준을 Trace 로 바꾸면 Hover 마다 정의 탐색·전체 시간을 기록한다.
+
+기본 구문 강조 모드에서는 VS Code 가 코드 블록을 직접 그리므로, 미리보기 안의 특정 줄에 배경색을 직접 칠해 강조할 수 없다. 상수 요약은 이를 대신하는 방식이다.
 
 ## 팝업 크기 조절과 스크롤
 

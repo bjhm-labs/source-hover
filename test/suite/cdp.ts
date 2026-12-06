@@ -110,17 +110,21 @@ export const SASHES = `(() => {
 
 // Hover 안 원본 소스 영역 전체를 사용자가 마우스로 끌어 선택한 것과 같이 선택하고, 선택된 글자를 돌려준다.
 // Pylance 시그니처('(function) def ...')는 제외한다.
-export const SELECT_SOURCE = `(() => {
+// source: Source Hover 블록 중 가장 긴 것(원본), summary: 첫 블록(상수 요약이 있으면 요약)
+const selectBlock = (which: 'source' | 'summary') => `(() => {
     const widget = ${WIDGET};
-    // 코드가 있고 Pylance 형식((function) 등)이 아닌 블록 = Source Hover 원본 (함수, 상수·변수·클래스 미리보기)
+    // 코드가 있고 Pylance 형식((function) 등)이 아닌 블록 = Source Hover (원본, 상수 요약)
     const kinds = ['(function)', '(method)', '(variable)', '(constant)', '(class)', '(module)', '(parameter)', '(property)', '(type)'];
     const blocks = [...widget.querySelectorAll('.hover-contents')].filter(e => e.querySelector('pre, .monaco-tokenized-source')
         && !kinds.some(kind => e.innerText.trim().startsWith(kind)));
-    const target = blocks[0].querySelector('pre, .monaco-tokenized-source') ?? blocks[0];
+    const chosen = ${which === 'source' ? 'blocks.reduce((a, b) => b.innerText.length > a.innerText.length ? b : a)' : 'blocks[0]'};
+    const target = chosen.querySelector('pre, .monaco-tokenized-source') ?? chosen;
     const range = document.createRange();
     range.selectNodeContents(target);
     const selection = window.getSelection();
     selection.removeAllRanges();
     selection.addRange(range);
-    return { selected: selection.toString(), element: target.tagName.toLowerCase() + (target.className ? '.' + target.className : '') };
+    return { selected: selection.toString(), element: target.tagName.toLowerCase() + (target.className ? '.' + target.className : ''), blocks: blocks.length };
 })()`;
+export const SELECT_SOURCE = selectBlock('source');
+export const SELECT_SUMMARY = selectBlock('summary');
