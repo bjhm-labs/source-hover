@@ -13,6 +13,9 @@ Source Hover supports local file documents. Results depend on the definition pro
 ## Setting
 
 - `sourceHover.enabled` (default: `true`): Enable or disable source hovers.
+- `sourceHover.showFilePath` (default: `false`): Show the definition's file path and line number above the source. Changes apply to the next hover without restarting VS Code.
+
+Pylance and other extensions can contribute their own hover content, such as a function signature. This setting only controls the path added by Source Hover.
 
 ## Privacy
 

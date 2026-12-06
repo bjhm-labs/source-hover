@@ -15,10 +15,10 @@ Stable 과 Insiders 는 확장 폴더가 따로 있다. **실제로 쓰는 VS Co
 
 | VS Code | 확장 폴더 | 설치 | 제거 |
 |---|---|---|---|
-| Stable | `%USERPROFILE%\.vscode\extensions` | `code --install-extension source-hover-0.1.0.vsix` | `code --uninstall-extension bjhm-labs.source-hover` |
-| Insiders | `%USERPROFILE%\.vscode-insiders\extensions` | `code-insiders --install-extension source-hover-0.1.0.vsix` | `code-insiders --uninstall-extension bjhm-labs.source-hover` |
+| Stable | `%USERPROFILE%\.vscode\extensions` | `code --install-extension source-hover-0.1.1.vsix` | `code --uninstall-extension bjhm-labs.source-hover` |
+| Insiders | `%USERPROFILE%\.vscode-insiders\extensions` | `code-insiders --install-extension source-hover-0.1.1.vsix` | `code-insiders --uninstall-extension bjhm-labs.source-hover` |
 
-- 설치 확인: `code --list-extensions --show-versions` 또는 `code-insiders --list-extensions --show-versions` 에서 `bjhm-labs.source-hover@0.1.0`
+- 설치 확인: `code --list-extensions --show-versions` 또는 `code-insiders --list-extensions --show-versions` 에서 `bjhm-labs.source-hover@0.1.1`
 - 기존 `local.source-hover`는 별도 확장이므로 함께 활성화하면 Hover가 중복될 수 있다. 필요하면 이전 확장을 비활성화한다.
 - 설치·제거 후 해당 VS Code 에서 `Developer: Reload Window` 를 실행한다.
 - GUI 로 설치할 때는 사용하는 VS Code 의 확장 보기 `...` 메뉴 → `Install from VSIX...`.
@@ -26,6 +26,9 @@ Stable 과 Insiders 는 확장 폴더가 따로 있다. **실제로 쓰는 VS Co
 ## 설정
 
 - `sourceHover.enabled` (기본 true)
+- `sourceHover.showFilePath` (기본 false): true이면 함수 소스 위에 정의 파일의 경로와 줄 번호를 표시한다. 설정 변경은 VS Code를 다시 시작하지 않아도 다음 Hover부터 반영된다.
+
+이 설정은 Source Hover가 추가하는 경로만 제어한다. Pylance 등 다른 확장의 함수 시그니처나 Hover 내용은 그대로 표시될 수 있다.
 
 측정 로그: 출력 창 `Source Hover` 의 로그 수준을 Trace 로 바꾸면 Hover 마다 정의 탐색·전체 시간을 기록한다.
 

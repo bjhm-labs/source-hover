@@ -72,7 +72,8 @@ export class SourceHoverProvider implements vscode.HoverProvider {
             }
 
             const source = file.lines.slice(found.startLine, found.endLine + 1);
-            const hover = new vscode.Hover(buildMarkdown(uri, found.defLine, source), wordRange);
+            const showFilePath = vscode.workspace.getConfiguration('sourceHover').get<boolean>('showFilePath', false);
+            const hover = new vscode.Hover(buildMarkdown(uri, found.defLine, source, showFilePath), wordRange);
             this.log.trace(`${found.name}: definition ${(definedAt - started).toFixed(1)}ms, `
                 + `total ${(performance.now() - started).toFixed(1)}ms, lines ${found.endLine - found.startLine + 1}`);
             return hover;
@@ -143,11 +144,10 @@ function isInComment(line: string, column: number): boolean {
 // 생략 없이 끝까지 보이도록 소스를 줄 단위로 나눠 여러 코드 블록으로 이어 붙인다.
 const CHUNK_LIMIT = 90_000;
 
-function buildMarkdown(uri: vscode.Uri, defLine: number, lines: string[]): vscode.MarkdownString[] {
+function buildMarkdown(uri: vscode.Uri, defLine: number, lines: string[], showFilePath: boolean): vscode.MarkdownString[] {
     // 소스 안의 백틱 묶음보다 긴 펜스를 써서 코드 블록이 중간에 닫히지 않게 한다.
     const longestTicks = Math.max(0, ...lines.flatMap(line => line.match(/`+/g) ?? []).map(ticks => ticks.length));
     const fence = '`'.repeat(Math.max(3, longestTicks + 1));
-    const location = `${vscode.workspace.asRelativePath(uri, false)}:${defLine + 1}`;
 
     const parts: vscode.MarkdownString[] = [];
     let start = 0;
@@ -167,8 +167,8 @@ function buildMarkdown(uri: vscode.Uri, defLine: number, lines: string[]): vscod
             end = lastBlank;
         }
         const markdown = new vscode.MarkdownString();
-        if (start === 0) {
-            markdown.appendText(location);
+        if (start === 0 && showFilePath) {
+            markdown.appendText(`${vscode.workspace.asRelativePath(uri, false)}:${defLine + 1}`);
         }
         markdown.appendMarkdown(`\n${fence}python\n${lines.slice(start, end).join('\n')}\n${fence}\n`);
         parts.push(markdown);

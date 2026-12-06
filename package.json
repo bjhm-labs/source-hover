@@ -2,7 +2,7 @@
   "name": "source-hover",
   "displayName": "Source Hover",
   "description": "View the full source of Python functions and methods in the editor hover.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "publisher": "bjhm-labs",
   "private": true,
   "license": "MIT",
@@ -31,6 +31,11 @@
           "type": "boolean",
           "default": true,
           "description": "Show the full source of a function when hovering over its name."
+        },
+        "sourceHover.showFilePath": {
+          "type": "boolean",
+          "default": false,
+          "description": "Show the source file path and line number above the function source in the hover."
         }
       }
     }

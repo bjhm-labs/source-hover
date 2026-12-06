@@ -1,6 +1,7 @@
 // 실제 VS Code 확장 호스트 안에서 실행되는 검증. Pylance 의 실제 응답과 실제 Python 소스만 사용한다.
 
 import { execFileSync } from 'child_process';
+import * as assert from 'assert';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
@@ -187,6 +188,38 @@ export async function run(): Promise<void> {
         await sleep(500);
     }
     results.pylanceReadyMs = ms(ready);
+
+    // 설정을 바꾼 뒤 같은 제공자의 다음 Hover에 즉시 반영되는지 확인한다.
+    const settings = vscode.workspace.getConfiguration('sourceHover');
+    const locationDefinition = (await definitionOf(app, probe)).defs?.[0];
+    assert.ok(locationDefinition, 'connect definition was not found');
+    const locationUri = 'targetUri' in locationDefinition ? locationDefinition.targetUri : locationDefinition.uri;
+    const locationRange = 'targetUri' in locationDefinition
+        ? (locationDefinition.targetSelectionRange ?? locationDefinition.targetRange)
+        : locationDefinition.range;
+    const expectedLocation = new vscode.MarkdownString().appendText(
+        `${vscode.workspace.asRelativePath(locationUri, false)}:${locationRange.start.line + 1}`).value;
+    assert.strictEqual(settings.inspect<boolean>('showFilePath')?.defaultValue, false);
+    try {
+        await settings.update('showFilePath', undefined, vscode.ConfigurationTarget.Workspace);
+        const defaultHover = (await ownHover(provider, app, probe)).hover;
+        assert.ok(defaultHover, 'default hover was not shown');
+        assert.ok(!hoverText(defaultHover).startsWith(expectedLocation), 'default should hide the location');
+
+        await settings.update('showFilePath', true, vscode.ConfigurationTarget.Workspace);
+        const enabledHover = (await ownHover(provider, app, probe)).hover;
+        assert.ok(enabledHover, 'hover with location was not shown');
+        assert.ok(hoverText(enabledHover).startsWith(expectedLocation), 'enabled setting should show the location and line');
+        assert.deepStrictEqual(codeOf(enabledHover), codeOf(defaultHover), 'location setting changed source code');
+
+        await settings.update('showFilePath', false, vscode.ConfigurationTarget.Workspace);
+        const disabledHover = (await ownHover(provider, app, probe)).hover;
+        assert.ok(disabledHover, 'hover after disabling location was not shown');
+        assert.strictEqual(hoverText(disabledHover), hoverText(defaultHover), 'location should disappear on the next hover');
+        results.showFilePath = { defaultHidden: true, enabledShown: true, disabledHidden: true, sourceUnchanged: true };
+    } finally {
+        await settings.update('showFilePath', undefined, vscode.ConfigurationTarget.Workspace);
+    }
 
     // ---------- 대상 5개 함수 ----------
     const targets: Record<string, unknown>[] = [];
