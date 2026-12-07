@@ -2,13 +2,26 @@
 
 See the original Python source behind a name by hovering over it in VS Code. Functions and methods are shown in full; module-level classes, constants and variables are shown with the surrounding source of their definition, and `UPPER_CASE` constants get a short summary of their declaration and inline comment above it. Source Hover uses the installed Python definition provider (Go to Definition) to find the definition and shows the source exactly as written in the standard editor hover, including comments, decorators and indentation.
 
+Currently supports Python only, including Python source files (.py) and Python code cells in Jupyter Notebooks (.ipynb).
+
 ## Getting started
 
 1. Install a Python language extension that provides Go to Definition, such as Pylance, and open a Python project.
 2. Hover over a function or method call, or a module-level class, constant or variable, whose definition can be resolved to a Python source file.
 3. Scroll the hover to read long functions. Drag the hover border to resize it where supported by your VS Code version. VS Code manages the hover size; it may reset after reloading the window.
 
-Source Hover supports local file documents. Results depend on the definition provider and available source. Very long functions are split into multiple highlighted code blocks.
+Source Hover supports local Python files and Python code cells in Jupyter Notebooks. Results depend on the definition provider and available source. Very long functions are split into multiple highlighted code blocks.
+
+## Jupyter Notebooks
+
+In a Jupyter Notebook (`.ipynb`), hover over a name in a Python code cell to see the source of a function, method, class, constant or variable defined in the same cell, in another cell of the same notebook, or in an imported `.py` file. Constant, variable and class previews show the source of the defining cell only; cells are never merged. Unsaved cell edits are shown, and cells can be added, moved or deleted. Markdown cells and cells in other languages are not affected. With `sourceHover.showFilePath`, a notebook definition is labelled `notebook.ipynb, cell N:line`.
+
+Notebook limitations:
+
+- In a notebook, pressing Ctrl+C in a hover may be handled by VS Code as "copy cell", so the whole cell is copied instead of the text selected in the hover. VS Code's built-in hover copy button may not preserve the original indentation in notebooks either. Copying from hovers in `.py` files works as before.
+- If a name is defined more than once (for example redefined in another cell) and the definition is ambiguous, Source Hover shows nothing and Pylance's hover is used.
+- Source Hover shows the code as written in the cells. It does not track the kernel's state or the order in which cells were run.
+- VS Code's usual hover size and rendering limits still apply.
 
 ## Settings
 
@@ -36,7 +49,7 @@ Source Hover reads definitions through VS Code and reads the relevant source usi
 
 ## Development
 
-Run `npm install`, then `npm run compile`. Use `npm run test:stable` or `npm run test:insiders` to run integration tests against installed VS Code and Pylance. On Windows the test runner finds `code.cmd` or `code-insiders.cmd` on PATH; alternatively set `SOURCE_HOVER_VSCODE_STABLE` or `SOURCE_HOVER_VSCODE_INSIDERS` to the corresponding executable path. Tests use a separate user-data directory and the edition's installed extensions. `npm run test:signature:stable` and `npm run test:declarations:stable` (or `:insiders`) cover Pylance signature hiding and declaration previews. `npm run package` builds a VSIX for review.
+Run `npm install`, then `npm run compile`. Use `npm run test:stable` or `npm run test:insiders` to run integration tests against installed VS Code and Pylance. On Windows the test runner finds `code.cmd` or `code-insiders.cmd` on PATH; alternatively set `SOURCE_HOVER_VSCODE_STABLE` or `SOURCE_HOVER_VSCODE_INSIDERS` to the corresponding executable path. Tests use a separate user-data directory and the edition's installed extensions. `npm run test:signature:stable` and `npm run test:declarations:stable` (or `:insiders`) cover Pylance signature hiding and declaration previews. `npm run test:notebook:stable` covers Jupyter Notebooks (requires the Jupyter extension; cells are never run). `npm run package` builds a VSIX for review.
 
 The Korean documentation is available in `README.ko.md` in the source repository.
 

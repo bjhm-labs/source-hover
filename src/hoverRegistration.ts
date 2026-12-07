@@ -5,7 +5,15 @@
 
 import * as vscode from 'vscode';
 
-const SELECTOR: vscode.DocumentSelector = { language: 'python', scheme: 'file' };
+// Python 파일과 Jupyter Notebook 의 Python 코드 셀 (마크다운·다른 언어 셀은 제외된다)
+export const SELECTOR: vscode.DocumentSelector = [
+    { language: 'python', scheme: 'file' },
+    { language: 'python', notebookType: 'jupyter-notebook' },
+];
+
+export function isSupported(document: vscode.TextDocument): boolean {
+    return vscode.languages.match(SELECTOR, document) > 0;
+}
 const READY_POLL_MS = 500;
 const READY_POLL_LIMIT = 240;          // 최대 2분
 const REFRESH_INTERVAL_MS = 10_000;    // 언어 서버 재시작 대비 재등록은 10초에 한 번까지
@@ -77,7 +85,7 @@ export class HoverRegistration implements vscode.Disposable {
             if (this.disposed || this.serverReady || attempts++ >= READY_POLL_LIMIT) {
                 return;
             }
-            const doc = vscode.workspace.textDocuments.find(d => d.languageId === 'python' && d.uri.scheme === 'file');
+            const doc = vscode.workspace.textDocuments.find(isSupported);
             if (doc && await languageServerResponds(doc.uri)) {
                 if (!this.disposed && !this.serverReady) {
                     this.markReady('language server ready');

@@ -18,12 +18,26 @@ interface FileText {
     lines: string[];
 }
 
-export class SourceHoverProvider implements vscode.HoverProvider {
+export class SourceHoverProvider implements vscode.HoverProvider, vscode.Disposable {
     // 대상 파일 텍스트 캐시. 조회할 때마다 stamp 를 비교하므로 파일이 바뀌면 다시 읽는다.
     private readonly fileCache = new Map<string, FileText>();
 
+    private readonly closeListener: vscode.Disposable;
+
     // onDefinitionFound: 정의를 찾았음을 등록 관리자에 알린다 (원본 소스 우선 표시용).
-    constructor(private readonly log: vscode.LogOutputChannel, private readonly onDefinitionFound: () => void = () => {}) {}
+    constructor(private readonly log: vscode.LogOutputChannel, private readonly onDefinitionFound: () => void = () => {}) {
+        // 노트북 셀은 닫히거나(노트북 종료) 삭제되면 다시 읽을 수 없으므로 캐시에서 지운다.
+        this.closeListener = vscode.workspace.onDidCloseTextDocument(doc => {
+            if (isNotebookCell(doc.uri)) {
+                this.fileCache.delete(doc.uri.toString());
+            }
+        });
+    }
+
+    dispose(): void {
+        this.closeListener.dispose();
+        this.fileCache.clear();
+    }
 
     // 한 번의 Hover 에서 Source Hover 표시와 Pylance 시그니처 필터가 같은 위치를 동시에 조회하므로,
     // 진행 중인 조회만 공유한다. 끝난 결과는 다시 쓰지 않는다 (대상 파일이 바뀌었을 수 있으므로).
@@ -75,6 +89,11 @@ export class SourceHoverProvider implements vscode.HoverProvider {
             return undefined;
         }
         this.onDefinitionFound();
+        // 노트북은 같은 이름을 여러 셀에서 다시 정의하는 일이 많다. 정의가 여럿이면 어느 것이 쓰이는지 알 수 없으므로
+        // 임의로 고르지 않고 Pylance Hover 에 맡긴다.
+        if (definitions.length > 1 && definitions.some(d => isNotebookCell('targetUri' in d ? d.targetUri : d.uri))) {
+            return undefined;
+        }
 
         for (const definition of definitions) {
             const uri = 'targetUri' in definition ? definition.targetUri : definition.uri;
@@ -132,8 +151,10 @@ export class SourceHoverProvider implements vscode.HoverProvider {
         let stamp: string;
 
         if (open) {
-            // 열려 있는 문서는 저장하지 않은 편집 내용까지 반영한다.
+            // 열려 있는 문서는 저장하지 않은 편집 내용까지 반영한다. 노트북 셀도 여기서 셀 문서 그대로 읽는다.
             stamp = `v${open.version}`;
+        } else if (isNotebookCell(uri)) {
+            return undefined;   // 열려 있지 않은 노트북 셀은 읽지 않는다 (노트북 JSON 은 해석하지 않음)
         } else {
             try {
                 const stat = await vscode.workspace.fs.stat(uri);
@@ -170,10 +191,11 @@ export class SourceHoverProvider implements vscode.HoverProvider {
 //   지역 변수·매개변수·self 속성·클래스 변수·반복문 변수·import 는 이름이 줄 맨 앞에 오지 않으므로 제외된다.
 // - 정의 위치의 글자가 Hover 한 이름과 같아야 한다 (파일이 막 바뀐 경우나 별칭 import 는 제외).
 // - 타입 스텁(.pyi)은 원본이 아니므로 제외한다.
+// - 노트북 셀의 정의는 그 셀 하나를 파일처럼 보고 미리보기 범위를 정한다 (셀들을 합치지 않는다).
 function isModuleLevelDeclaration(uri: vscode.Uri, range: vscode.Range, lines: string[], word: string): boolean {
     const text = lines[range.start.line] ?? '';
     return vscode.workspace.getConfiguration('sourceHover').get<boolean>('showDeclarations', true)
-        && uri.path.endsWith('.py')
+        && (uri.path.endsWith('.py') || isNotebookCell(uri))
         && range.isSingleLine
         && text.slice(range.start.character, range.end.character) === word
         && (range.start.character === 0 || /^class[ \t]/.test(text));
@@ -251,7 +273,7 @@ function buildMarkdown(uri: vscode.Uri, defLine: number, source: string[], showF
         }
         const markdown = new vscode.MarkdownString();
         if (start === 0 && showFilePath) {
-            markdown.appendText(`${vscode.workspace.asRelativePath(uri, false)}:${defLine + 1}`);
+            markdown.appendText(locationLabel(uri, defLine));
         }
         if (wrapLongLines) {
             markdown.appendMarkdown(`\n${fence}python\n${lines.slice(start, end).join('\n')}\n${fence}\n`);
@@ -263,6 +285,24 @@ function buildMarkdown(uri: vscode.Uri, defLine: number, source: string[], showF
         start = end;
     }
     return parts;
+}
+
+// Jupyter Notebook 코드 셀 (vscode-notebook-cell 스킴)
+function isNotebookCell(uri: vscode.Uri): boolean {
+    return uri.scheme === 'vscode-notebook-cell';
+}
+
+// 파일 경로 표시(sourceHover.showFilePath): 파일은 '경로:줄', 노트북 셀은 '노트북 경로, 셀 번호:셀 안 줄'
+function locationLabel(uri: vscode.Uri, defLine: number): string {
+    if (isNotebookCell(uri)) {
+        for (const notebook of vscode.workspace.notebookDocuments) {
+            const cell = notebook.getCells().find(c => c.document.uri.toString() === uri.toString());
+            if (cell) {
+                return `${vscode.workspace.asRelativePath(notebook.uri, false)}, cell ${cell.index + 1}:${defLine + 1}`;
+            }
+        }
+    }
+    return `${vscode.workspace.asRelativePath(uri, false)}:${defLine + 1}`;
 }
 
 // HTML 문자 참조로 바꿀 뿐 화면·복사 글자는 원본과 같다.

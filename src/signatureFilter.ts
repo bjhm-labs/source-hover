@@ -5,6 +5,7 @@
 // API 나 미들웨어가 없으면 아무것도 하지 않으므로 기존과 같이 시그니처가 함께 표시된다.
 
 import * as vscode from 'vscode';
+import { isSupported } from './hoverRegistration';
 
 const PYLANCE = 'ms-python.vscode-pylance';
 const WRAPPED = Symbol.for('bjhm-labs.source-hover.signatureFilter');
@@ -74,7 +75,7 @@ export class SignatureFilter implements vscode.Disposable {
             middleware[WRAPPED] = { original, own: Object.prototype.hasOwnProperty.call(middleware, 'provideHover') };
             middleware.provideHover = async function (document, position, token, next) {
                 const callOriginal = () => original ? original.call(this, document, position, token, next) : next(document, position, token, next);
-                if (!hideSignature() || document.uri.scheme !== 'file' || document.languageId !== 'python') {
+                if (!hideSignature() || !isSupported(document)) {
                     return callOriginal();
                 }
                 const source = await lookup(document, position);

@@ -1,8 +1,8 @@
 {
   "name": "source-hover",
   "displayName": "Source Hover",
-  "description": "View the original Python source of functions, methods, classes, constants and variables in the editor hover.",
-  "version": "0.1.3",
+  "description": "View the original Python source of functions, methods, classes, constants and variables in the editor hover, in Python files and Jupyter Notebook code cells.",
+  "version": "0.1.4",
   "publisher": "bjhm-labs",
   "private": true,
   "license": "MIT",
@@ -16,7 +16,9 @@
     "python",
     "hover",
     "source",
-    "definition"
+    "definition",
+    "jupyter",
+    "notebook"
   ],
   "engines": {
     "vscode": "^1.90.0"
@@ -82,7 +84,9 @@
     "test:signature:stable": "npm run compile && node ./out/test/runSignatureTest.js stable",
     "test:signature:insiders": "npm run compile && node ./out/test/runSignatureTest.js insiders",
     "test:declarations:stable": "npm run compile && node ./out/test/runSignatureTest.js stable declarations",
-    "test:declarations:insiders": "npm run compile && node ./out/test/runSignatureTest.js insiders declarations"
+    "test:declarations:insiders": "npm run compile && node ./out/test/runSignatureTest.js insiders declarations",
+    "test:notebook:stable": "npm run compile && node ./out/test/runNotebookTest.js stable",
+    "test:notebook-probe:stable": "npm run compile && node ./out/test/runNotebookTest.js stable probe"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",

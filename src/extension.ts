@@ -20,7 +20,7 @@ export function activate(context: vscode.ExtensionContext): void {
     registration = new HoverRegistration(provider, log);
     registration.waitForLanguageServer();
     filter = new SignatureFilter((document, position) => provider.lookup(document, position), log);
-    context.subscriptions.push(log, registration, filter);
+    context.subscriptions.push(log, registration, filter, provider);
 
     filter.installWhenReady();
 }

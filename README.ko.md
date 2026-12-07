@@ -4,6 +4,8 @@ Python 함수·메서드 이름에 마우스를 올리면, 정의된 함수의 �
 VS Code 기본 Hover 팝업에 그대로 보여준다. 모듈 최상위 클래스·상수·변수는 정의 위치 주변의 원본 소스를
 그대로 보여준다(30줄 이하 파일은 전체). 대문자 이름 상수는 원본 위에 선언문과 인라인 주석을 따로 요약해 보여준다. Eclipse Source Hover 와 비슷한 기능이다.
 
+현재 Python 언어만 지원하며, 일반 Python 파일(.py)과 Jupyter Notebook(.ipynb)의 Python 코드 셀을 지원합니다.
+
 - 정의 위치는 Pylance 의 정의 탐색 결과(`vscode.executeDefinitionProvider`)를 그대로 사용한다.
 - 함수 범위는 Python 전용 스캐너(`src/pythonExtractor.ts`)로 찾는다. 상수·변수·클래스는 선언을 해석하지 않고 줄 위치로만 범위를 정한다. 별도 인덱싱은 하지 않는다.
 - 줄 수 제한이 없다. VS Code 는 Hover 마크다운 한 덩어리가 100,000자를 넘으면 잘라내므로,
@@ -16,13 +18,30 @@ Stable 과 Insiders 는 확장 폴더가 따로 있다. **실제로 쓰는 VS Co
 
 | VS Code | 확장 폴더 | 설치 | 제거 |
 |---|---|---|---|
-| Stable | `%USERPROFILE%\.vscode\extensions` | `code --install-extension source-hover-0.1.3.vsix` | `code --uninstall-extension bjhm-labs.source-hover` |
-| Insiders | `%USERPROFILE%\.vscode-insiders\extensions` | `code-insiders --install-extension source-hover-0.1.3.vsix` | `code-insiders --uninstall-extension bjhm-labs.source-hover` |
+| Stable | `%USERPROFILE%\.vscode\extensions` | `code --install-extension source-hover-0.1.4.vsix` | `code --uninstall-extension bjhm-labs.source-hover` |
+| Insiders | `%USERPROFILE%\.vscode-insiders\extensions` | `code-insiders --install-extension source-hover-0.1.4.vsix` | `code-insiders --uninstall-extension bjhm-labs.source-hover` |
 
-- 설치 확인: `code --list-extensions --show-versions` 또는 `code-insiders --list-extensions --show-versions` 에서 `bjhm-labs.source-hover@0.1.3`
+- 설치 확인: `code --list-extensions --show-versions` 또는 `code-insiders --list-extensions --show-versions` 에서 `bjhm-labs.source-hover@0.1.4`
 - 기존 `local.source-hover`는 별도 확장이므로 함께 활성화하면 Hover가 중복될 수 있다. 필요하면 이전 확장을 비활성화한다.
 - 설치·제거 후 해당 VS Code 에서 `Developer: Reload Window` 를 실행한다.
 - GUI 로 설치할 때는 사용하는 VS Code 의 확장 보기 `...` 메뉴 → `Install from VSIX...`.
+
+## Jupyter Notebook
+
+Jupyter Notebook(`.ipynb`)의 Python 코드 셀에서 이름에 마우스를 올리면, 같은 셀·같은 노트북의 다른 셀·import 한 외부 `.py` 파일에 정의된 함수, 메서드, 클래스, 상수, 변수의 원본 소스를 보여준다. 상수 요약, 한글 주석, 구문 강조, 가로 스크롤 모드도 일반 Python 파일과 같다.
+
+- 정의 위치는 일반 파일과 같은 정의 탐색 결과를 쓰고, 정의가 있는 셀 문서에서 원본을 바로 읽는다. 노트북 파일(JSON)을 해석하거나 셀들을 하나로 합치지 않는다.
+- 상수·변수·클래스 미리보기는 정의가 있는 셀 하나를 기준으로 한다.
+- 저장하지 않은 셀 수정 내용이 바로 반영되며, 셀 추가·이동·삭제에도 대응한다. 마크다운 셀과 Python 이외 언어 셀은 대상이 아니다.
+- Pylance 시그니처 숨김(`sourceHover.showSignature`)도 원본을 보여줄 때만 똑같이 적용된다.
+- `sourceHover.showFilePath`가 true이면 노트북 정의 위치를 `노트북.ipynb, cell 셀번호:줄` 형식으로 표시한다.
+
+제약:
+
+- 노트북 Hover에서 Ctrl+C를 누르면 VS Code가 셀 복사로 처리하여, Hover에서 선택한 글자 대신 셀 전체가 복사될 수 있다. VS Code 기본 Hover 복사 버튼도 노트북에서는 원본 들여쓰기를 보존하지 못할 수 있다. 일반 Python 파일(.py)의 기존 복사 기능은 그대로다.
+- 같은 이름이 여러 셀에서 재정의되어 정의 위치가 모호하면 원본을 표시하지 않고 기존 Pylance Hover로 폴백한다.
+- 셀에 작성된 코드를 보여줄 뿐, 실제 커널의 실행 상태나 셀 실행 순서는 추적하지 않는다.
+- 기존 VS Code Hover 크기 및 렌더링 제약은 그대로다.
 
 ## 설정
 
@@ -90,6 +109,7 @@ npm run test:insiders  # Insiders 와 그 확장 폴더로 검증 (결과: test-
 npm test               # = test:stable
 npm run test:signature:stable     # Pylance 시그니처 숨김 검증 (:insiders 도 있음)
 npm run test:declarations:stable  # 상수·변수·클래스 미리보기 검증 (:insiders 도 있음)
+npm run test:notebook:stable      # Jupyter Notebook 검증 (Jupyter 확장 필요, 셀은 실행하지 않음)
 npm run package        # VSIX 생성
 ```
 
